@@ -52,14 +52,21 @@ def generate_launch_description():
     bridge = Node(
         package='ros_gz_bridge',
         executable='parameter_bridge',
+        name='bridge_sensors',
         arguments=[
             '/model/robot/cmd_vel@geometry_msgs/msg/Twist@gz.msgs.Twist',
             '/model/robot/odometry@nav_msgs/msg/Odometry@gz.msgs.Odometry',
-            '/model/robot/scan@sensor_msgs/msg/LaserScan@gz.msgs.LaserScan',
-            '/model/robot/cloud@sensor_msgs/msg/PointCloud2@gz.msgs.PointCloudPacked',
-            '/model/robot/tf@tf2_msgs/msg/TFMessage@gz.msgs.Pose_V', 
-            '/model/robot/imu@sensor_msgs/msg/Imu@gz.msgs.IMU',
-            '/clock@rosgraph_msgs/msg/Clock[gz.msgs.Clock'
+            '/model/robot/scan@sensor_msgs/msg/LaserScan[ignition.msgs.LaserScan',
+            '/model/robot/points/points@sensor_msgs/msg/PointCloud2[ignition.msgs.PointCloudPacked',
+            '/model/robot/joint_states@sensor_msgs/msg/JointState[ignition.msgs.Model',
+            '/model/robot/tf@tf2_msgs/msg/TFMessage[ignition.msgs.Pose_V',
+            '/model/robot/imu@sensor_msgs/msg/Imu[ignition.msgs.IMU',
+            '/clock@rosgraph_msgs/msg/Clock[ignition.msgs.Clock'
+        ],
+        remappings=[
+            ('/model/robot/points/points', '/model/robot/cloud'),
+            ('/model/robot/joint_states', '/joint_states'),
+            ('/model/robot/cmd_vel', '/cmd_vel')
         ],
         parameters=[{'use_sim_time': use_sim_time}],
         output='screen'
@@ -68,7 +75,8 @@ def generate_launch_description():
     bridge_tf = Node(
         package='ros_gz_bridge',
         executable='parameter_bridge',
-        arguments=['/model/robot/tf_odom@tf2_msgs/msg/TFMessage@gz.msgs.Pose_V'],
+        name='bridge_tf',
+        arguments=['/model/robot/tf_odom@tf2_msgs/msg/TFMessage[ignition.msgs.Pose_V'],
         remappings=[('/model/robot/tf_odom', '/tf')],
         parameters=[{'use_sim_time': use_sim_time}],
         output='screen'
@@ -81,7 +89,7 @@ def generate_launch_description():
         executable='scanmatcher_node',
         name='scan_matcher',
         parameters=[lidarslam_config, {'use_sim_time': use_sim_time}],
-        remappings=[('input_cloud', '/model/robot/cloud')],
+        remappings=[('input_cloud', '/model/robot/cloud'), ('imu', '/model/robot/imu')],
         output='screen'
     )
 

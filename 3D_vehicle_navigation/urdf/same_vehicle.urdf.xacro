@@ -273,6 +273,7 @@
       <odom_publish_frequency>50</odom_publish_frequency>
       <frame_id>odom</frame_id>
       <child_frame_id>base_footprint</child_frame_id>
+      <topic>/model/robot/cmd_vel</topic>
       <tf_topic>/model/robot/tf_odom</tf_topic>
     </plugin>
   </gazebo>
@@ -291,6 +292,7 @@
 
   </gazebo>
 
+<!--
   <gazebo>
     <plugin
       filename="ignition-gazebo-pose-publisher-system"
@@ -300,5 +302,6 @@
       <static_publisher>true</static_publisher>
     </plugin>
   </gazebo>
+-->
 
 </robot>

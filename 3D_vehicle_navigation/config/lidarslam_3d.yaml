@@ -1,9 +1,9 @@
 scan_matcher:
   ros__parameters:
     global_frame_id: "map"
-    robot_frame_id: "base_link"
-    registration_method: "NDT" # or GICP
-    ndt_resolution: 2.0
+    robot_frame_id: "base_footprint"
+    registration_method: "GICP" # or NDT
+    ndt_resolution: 1.0
     ndt_num_threads: 2
     trans_for_mapupdate: 0.5
     rot_for_mapupdate: 0.1
@@ -22,10 +22,10 @@ scan_matcher:
 
 graph_based_slam:
   ros__parameters:
-    registration_method: "NDT"
-    ndt_resolution: 2.0
+    registration_method: "GICP"
+    ndt_resolution: 1.0
     ndt_num_threads: 2
-    voxel_leaf_size: 0.2
+    voxel_leaf_size: 0.4
     loop_detection_period: 1000 # ms
     threshold_loop_closure_score: 0.5
     distance_loop_closure_score: 1.0
