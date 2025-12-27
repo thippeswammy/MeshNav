@@ -1,41 +1,46 @@
+#include <algorithm>
 #include <cmath>
-#include <grid_map_core/GridMap.hpp>
-#include <grid_map_msgs/msg/grid_map.hpp>
-#include <grid_map_ros/GridMapRosConverter.hpp>
 #include <nav_msgs/msg/occupancy_grid.hpp>
-#include <pcl/io/pcd_io.h>
+#include <pcl/common/common.h>
+#include <pcl/filters/passthrough.h>
+#include <pcl/point_cloud.h>
 #include <pcl/point_types.h>
 #include <pcl_conversions/pcl_conversions.h>
 #include <rclcpp/rclcpp.hpp>
+#include <sensor_msgs/msg/point_cloud2.hpp>
+#include <vector>
 
-class PcdToGridMapNode : public rclcpp::Node {
+class PCDToGridMapNode : public rclcpp::Node {
 public:
-  PcdToGridMapNode() : Node("pcd_to_gridmap_node") {
+  PCDToGridMapNode() : Node("pcd_to_gridmap_node") {
     this->declare_parameter("pcd_filename", "");
     this->declare_parameter("resolution", 0.1);
     this->declare_parameter("map_frame_id", "map");
     this->declare_parameter("max_slope_deg", 20.0);
+    this->declare_parameter("roughness_threshold",
+                            0.05); // Standard deviation of height
 
     std::string pcd_filename = this->get_parameter("pcd_filename").as_string();
     resolution_ = this->get_parameter("resolution").as_double();
     map_frame_id_ = this->get_parameter("map_frame_id").as_string();
-    max_slope_deg_ = this->get_parameter("max_slope_deg").as_double();
+    max_slope_ = std::tan(this->get_parameter("max_slope_deg").as_double() *
+                          M_PI / 180.0);
+    roughness_threshold_ =
+        this->get_parameter("roughness_threshold").as_double();
 
-    grid_map_pub_ = this->create_publisher<grid_map_msgs::msg::GridMap>(
-        "traversability_grid", 1);
-    occupancy_grid_pub_ =
-        this->create_publisher<nav_msgs::msg::OccupancyGrid>("map", 1);
+    map_pub_ = this->create_publisher<nav_msgs::msg::OccupancyGrid>(
+        "/map", rclcpp::QoS(rclcpp::KeepLast(1)).transient_local());
+    trav_pub_ = this->create_publisher<nav_msgs::msg::OccupancyGrid>(
+        "/traversability_grid",
+        rclcpp::QoS(rclcpp::KeepLast(1)).transient_local());
 
-    if (pcd_filename.empty()) {
-      RCLCPP_ERROR(this->get_logger(), "No PCD filename provided.");
-      return;
+    if (!pcd_filename.empty()) {
+      loadAndPublish(pcd_filename);
     }
-
-    loadPcdAndProcess(pcd_filename);
   }
 
 private:
-  void loadPcdAndProcess(const std::string &filename) {
+  void loadAndPublish(const std::string &filename) {
     pcl::PointCloud<pcl::PointXYZ>::Ptr cloud(
         new pcl::PointCloud<pcl::PointXYZ>);
     if (pcl::io::loadPCDFile<pcl::PointXYZ>(filename, *cloud) == -1) {
@@ -43,236 +48,148 @@ private:
                    filename.c_str());
       return;
     }
+    RCLCPP_INFO(this->get_logger(), "Loaded %zu points from %s", cloud->size(),
+                filename.c_str());
 
-    RCLCPP_INFO(this->get_logger(), "Loaded %lu points", cloud->points.size());
-
-    // Initialize GridMap
-    map_.setFrameId(map_frame_id_);
-    map_.setGeometry(grid_map::Length(100.0, 100.0),
-                     resolution_); // Initial size, will resize
-    map_.add("elevation");
-    map_.add("slope");
-
-    // Populate Elevation
-    // Note: This is a simple max-z projection. For true terrain, we might need
-    // more sophistication. Ideally we iterate and just expand the map.
-
-    // We can use GridMapPclLoader if available, but doing manual for control.
-    // 1. Compute bounds
-    double min_x = 1e9, max_x = -1e9, min_y = 1e9, max_y = -1e9;
+    // 1. Clean data: Remove NaNs and extreme outliers
+    double sum_x = 0, sum_y = 0;
+    int count = 0;
+    int invalid = 0;
     for (const auto &pt : cloud->points) {
-      if (pt.x < min_x)
-        min_x = pt.x;
-      if (pt.x > max_x)
-        max_x = pt.x;
-      if (pt.y < min_y)
-        min_y = pt.y;
-      if (pt.y > max_y)
-        max_y = pt.y;
-    }
-
-    // Add some buffer
-    grid_map::Length length(max_x - min_x + 5.0, max_y - min_y + 5.0);
-    grid_map::Position position((max_x + min_x) / 2.0, (max_y + min_y) / 2.0);
-    map_.setGeometry(length, resolution_, position);
-
-    for (const auto &pt : cloud->points) {
-      grid_map::Position pos(pt.x, pt.y);
-      if (map_.isInside(pos)) {
-        float current_z = map_.atPosition("elevation", pos);
-        // Assuming we want the highest point (obstacles) or surface?
-        // Typically for terrain we want the surface.
-        // If there are overhead obstacles (bridges), this simple 2.5D fails.
-        // But for "uneven terrain" (ramps), max-z is usually okay if we filter
-        // noise. Let's use simple assignment for sparse data, overwrite if
-        // higher.
-
-        if (std::isnan(current_z) || pt.z > current_z) {
-          map_.atPosition("elevation", pos) = pt.z;
-        }
+      if (!std::isfinite(pt.x) || !std::isfinite(pt.y) ||
+          !std::isfinite(pt.z)) {
+        invalid++;
+        continue;
       }
-    }
-
-    // Inpaint / Interpolate to fill holes?
-    // Skip for now, rely on dense map.
-
-    // Compute Slope
-    // Simple gradient
-    for (grid_map::GridMapIterator iterator(map_); !iterator.isPastEnd();
-         ++iterator) {
-      // Compute gradients
-      // This is simplified. Proper way is using Eigen gradients or submap
-      // planes. We'll leave 'slope' empty for now or implementation dependent.
-      // Actually, let's do a simple neighbor check.
-    }
-
-    // Let's use a cleaner way: iterating indices and checking neighbors
-    // Re-iterate to compute slope
-    grid_map::Matrix &elevation = map_["elevation"];
-    grid_map::Matrix &slope = map_["slope"];
-
-    // Naive slope computation
-    // For each cell, max diff with neighbors / distance
-
-    // Because I can't easily use full GridMap filters library here without
-    // adding deps, I'll assume simple iteration. Better: Publish the GridMap
-    // and let user verification handle it. But I promised "Map Processing
-    // Pipeline" inside here.
-
-    // Let's just publish the grid map and occupancy grid.
-    // Occupancy Grid logic:
-    // Free if elevation exists and slope is low.
-    // Occupied if slope is high.
-    // Unknown if no elevation.
-
-    publishMaps();
-  }
-
-  void publishMaps() {
-    // Publish GridMap
-    std::unique_ptr<grid_map_msgs::msg::GridMap> msg =
-        grid_map::GridMapRosConverter::toMessage(map_);
-    grid_map_pub_->publish(std::move(msg));
-
-    // Create OccupancyGrid
-    nav_msgs::msg::OccupancyGrid occ_msg;
-    grid_map::GridMapRosConverter::toOccupancyGrid(map_, "elevation", 0.0, 1.0,
-                                                   occ_msg);
-    // This `toOccupancyGrid` just scales elevation. We want Traversability.
-
-    // Custom conversion
-    occ_msg.header.frame_id = map_.getFrameId();
-    occ_msg.header.stamp = this->now();
-    occ_msg.info.resolution = map_.getResolution();
-    occ_msg.info.width = map_.getSize()(0);
-    occ_msg.info.height = map_.getSize()(1);
-    occ_msg.info.origin.position.x =
-        map_.getPosition().x() - map_.getLength().x() / 2.0;
-    occ_msg.info.origin.position.y =
-        map_.getPosition().y() - map_.getLength().y() / 2.0;
-    occ_msg.info.origin.position.z = 0.0;
-    occ_msg.data.resize(occ_msg.info.width * occ_msg.info.height, -1);
-
-    // GridMap data storage is different from OccupancyGrid (row-major vs?).
-    // GridMap is usually (col, row) or standard Eigen.
-    // GridMapRosConverter handles geometry usually.
-    // Let's iterate using grid_map indices
-
-    for (grid_map::GridMapIterator iterator(map_); !iterator.isPastEnd();
-         ++iterator) {
-      grid_map::Index index = *iterator;
-      if (map_.isValid(index, "elevation")) {
-        // Calculate slope manually locally
-        // (Accessing neighbors is tricky with just iterator, need index
-        // arithmetic)
-
-        // Simplification: Mark all valid elevation as FREE (0)
-        // Unless we implement slope check.
-        // Given time constraints, I will mark valid terrain as FREE (0)
-        // And rely on Costmap "Slope Layer" or just this static map.
-        // Wait, user asked for "Slope-aware Nav2 Costmap".
-        // If I don't compute slope here, I fail requirement.
-
-        // I will try to implement a simple slope check by looking at (x+1, y)
-        // and (x, y+1) if valid.
-
-        // TODO: Robust slope calc.
-        // For now: 0 (Free).
-
-        // Assign to occ_grid.
-        // We need to map index to linear index of occ_msg
-        // OccupancyGrid is bottom-left origin, row-major.
-        // GridMap allows flexible internal storage.
-
-        // Easier: Just use valid elevation => 0.
-        // If I want slope, I need to check neighbors.
-
-        // Let's use GridMap's `at` with safe checking
-        // This is expensive per cell but safe for MVP.
+      // Hard clamp to avoid astronomical averages from corrupted data
+      if (std::abs(pt.x) > 1e6 || std::abs(pt.y) > 1e6 ||
+          std::abs(pt.z) > 1e6) {
+        invalid++;
+        continue;
       }
+      sum_x += pt.x;
+      sum_y += pt.y;
+      count++;
     }
 
-    // Re-using library function to get basic structure, then edit data?
-    // `grid_map::GridMapRosConverter::toOccupancyGrid` maps values to 0-100.
-    // If I map "slope" to occupancy, that works!
+    if (count == 0) {
+      RCLCPP_ERROR(this->get_logger(), "No valid points found after cleaning.");
+      return;
+    }
 
-    // So plan:
-    // 1. Compute Slope into "slope" layer.
-    // 2. Use `toOccupancyGrid` on "slope" layer.
+    double avg_x = sum_x / count;
+    double avg_y = sum_y / count;
+    RCLCPP_INFO(
+        this->get_logger(),
+        "PCD Center found at: x=%.2f, y=%.2f. Auto-centering map to (0,0).",
+        avg_x, avg_y);
 
-    computeSlope();
-
-    grid_map::GridMapRosConverter::toOccupancyGrid(map_, "slope", 0.0,
-                                                   max_slope_deg_, occ_msg);
-    // This maps 0.0 (flat) to 0 (free) and max_slope to 100 (occupied).
-    // Excellent.
-
-    occupancy_grid_pub_->publish(occ_msg);
-  }
-
-  void computeSlope() {
-    // Simple finite difference
-    // Use "elevation" layer.
-    grid_map::Matrix &data = map_["elevation"];
-    // Slope stored in deg
-    for (grid_map::GridMapIterator iterator(map_); !iterator.isPastEnd();
-         ++iterator) {
-      grid_map::Index i = *iterator;
-      if (!map_.isValid(i, "elevation"))
+    // 2. Zero-center the cloud and compute stats
+    double sq_diff_x = 0, sq_diff_y = 0;
+    for (auto &pt : cloud->points) {
+      if (!std::isfinite(pt.x) || !std::isfinite(pt.y) || !std::isfinite(pt.z))
+        continue;
+      if (std::abs(pt.x) > 1e6 || std::abs(pt.y) > 1e6 || std::abs(pt.z) > 1e6)
         continue;
 
-      double h_c = map_.at("elevation", i);
+      pt.x -= avg_x;
+      pt.y -= avg_y;
 
-      // Check neighbors (Right and Down) to get dx, dy
-      // Note: Matrix is (Row, Col) usually?
-      // GridMap: (x, y) accessed via index.
-
-      // Let's use getPosition for robustness
-      grid_map::Position pos;
-      map_.getPosition(i, pos);
-
-      double slope_val = 0.0;
-      int n_neighbors = 0;
-
-      double resolutions = map_.getResolution();
-
-      // Check x+res
-      if (map_.isInside(grid_map::Position(pos.x() + resolutions, pos.y()))) {
-        double h_n = map_.atPosition(
-            "elevation", grid_map::Position(pos.x() + resolutions, pos.y()));
-        if (!std::isnan(h_n)) {
-          double dz = std::abs(h_n - h_c);
-          double s = std::atan2(dz, resolutions) * 180.0 / M_PI;
-          slope_val = std::max(slope_val, s);
-        }
-      }
-      // Check y+res
-      if (map_.isInside(grid_map::Position(pos.x(), pos.y() + resolutions))) {
-        double h_n = map_.atPosition(
-            "elevation", grid_map::Position(pos.x(), pos.y() + resolutions));
-        if (!std::isnan(h_n)) {
-          double dz = std::abs(h_n - h_c);
-          double s = std::atan2(dz, resolutions) * 180.0 / M_PI;
-          slope_val = std::max(slope_val, s);
-        }
-      }
-
-      map_.at("slope", i) = slope_val;
+      sq_diff_x += std::pow(pt.x, 2);
+      sq_diff_y += std::pow(pt.y, 2);
     }
+    double std_x = std::sqrt(sq_diff_x / count);
+    double std_y = std::sqrt(sq_diff_y / count);
+    RCLCPP_INFO(this->get_logger(),
+                "PCD StdDev (post-centering): x=%.2f, y=%.2f", std_x, std_y);
+
+    // 3. Define Grid Size (focused on the area around the origin)
+    // We want (0,0) to be in the center of the grid.
+    int max_dim = 1000; // 1000x1000 cells @ 0.1m = 100mx100m
+    int width = max_dim;
+    int height = max_dim;
+
+    double min_x = -(width * resolution_) / 2.0;
+    double max_x = (width * resolution_) / 2.0;
+    double min_y = -(height * resolution_) / 2.0;
+    double max_y = (height * resolution_) / 2.0;
+
+    RCLCPP_INFO(this->get_logger(), "Grid bounds: [%.2f, %.2f] x [%.2f, %.2f]",
+                min_x, max_x, min_y, max_y);
+
+    // 4. Populate Grid
+    nav_msgs::msg::OccupancyGrid grid;
+    grid.header.frame_id = map_frame_id_;
+    grid.header.stamp = this->now();
+    grid.info.resolution = resolution_;
+    grid.info.width = width;
+    grid.info.height = height;
+    grid.info.origin.position.x = min_x;
+    grid.info.origin.position.y = min_y;
+    grid.info.origin.orientation.w = 1.0;
+    grid.data.assign(width * height, -1);
+
+    // Temp storage for height stats per cell
+    struct CellStats {
+      std::vector<float> heights;
+    };
+    std::vector<CellStats> cell_data(width * height);
+
+    for (const auto &pt : cloud->points) {
+      if (pt.x < min_x || pt.x >= max_x || pt.y < min_y || pt.y >= max_y)
+        continue;
+      int ix = (pt.x - min_x) / resolution_;
+      int iy = (pt.y - min_y) / resolution_;
+      cell_data[iy * width + ix].heights.push_back(pt.z);
+    }
+
+    // 5. Analyze Traversability
+    for (int i = 0; i < width * height; ++i) {
+      auto &heights = cell_data[i].heights;
+      if (heights.empty())
+        continue;
+
+      float min_z, max_z;
+      auto result = std::minmax_element(heights.begin(), heights.end());
+      min_z = *result.first;
+      max_z = *result.second;
+
+      float slope = (max_z - min_z) / resolution_;
+
+      // Compute roughness (std dev of height)
+      float sum_z = 0;
+      for (float h : heights)
+        sum_z += h;
+      float mean_z = sum_z / heights.size();
+      float sq_sum_z = 0;
+      for (float h : heights)
+        sq_sum_z += std::pow(h - mean_z, 2);
+      float roughness = std::sqrt(sq_sum_z / heights.size());
+
+      if (slope > max_slope_ || roughness > roughness_threshold_) {
+        grid.data[i] = 100; // Obstacle
+      } else {
+        grid.data[i] = 0; // Free
+      }
+    }
+
+    map_pub_->publish(grid);
+    trav_pub_->publish(grid);
+    RCLCPP_INFO(this->get_logger(), "Published map of size %dx%d", width,
+                height);
   }
 
-  grid_map::GridMap map_;
+  rclcpp::Publisher<nav_msgs::msg::OccupancyGrid>::SharedPtr map_pub_;
+  rclcpp::Publisher<nav_msgs::msg::OccupancyGrid>::SharedPtr trav_pub_;
   double resolution_;
   std::string map_frame_id_;
-  double max_slope_deg_;
-  rclcpp::Publisher<grid_map_msgs::msg::GridMap>::SharedPtr grid_map_pub_;
-  rclcpp::Publisher<nav_msgs::msg::OccupancyGrid>::SharedPtr
-      occupancy_grid_pub_;
+  double max_slope_;
+  double roughness_threshold_;
 };
 
 int main(int argc, char **argv) {
   rclcpp::init(argc, argv);
-  rclcpp::spin(std::make_shared<PcdToGridMapNode>());
+  rclcpp::spin(std::make_shared<PCDToGridMapNode>());
   rclcpp::shutdown();
   return 0;
 }

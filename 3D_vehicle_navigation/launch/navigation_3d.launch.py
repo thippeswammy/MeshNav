@@ -54,19 +54,21 @@ def generate_launch_description():
         executable='parameter_bridge',
         name='bridge_sensors',
         arguments=[
-            '/model/robot/cmd_vel@geometry_msgs/msg/Twist@gz.msgs.Twist',
-            '/model/robot/odometry@nav_msgs/msg/Odometry@gz.msgs.Odometry',
-            '/model/robot/scan@sensor_msgs/msg/LaserScan[ignition.msgs.LaserScan',
-            '/model/robot/points/points@sensor_msgs/msg/PointCloud2[ignition.msgs.PointCloudPacked',
-            '/model/robot/joint_states@sensor_msgs/msg/JointState[ignition.msgs.Model',
-            '/model/robot/tf@tf2_msgs/msg/TFMessage[ignition.msgs.Pose_V',
-            '/model/robot/imu@sensor_msgs/msg/Imu[ignition.msgs.IMU',
-            '/clock@rosgraph_msgs/msg/Clock[ignition.msgs.Clock'
+            '/model/my_bot/cmd_vel@geometry_msgs/msg/Twist@gz.msgs.Twist',
+            '/model/my_bot/odometry@nav_msgs/msg/Odometry@gz.msgs.Odometry',
+            '/model/my_bot/scan@sensor_msgs/msg/LaserScan[ignition.msgs.LaserScan',
+            '/model/my_bot/points/points@sensor_msgs/msg/PointCloud2[ignition.msgs.PointCloudPacked',
+            '/model/my_bot/joint_states@sensor_msgs/msg/JointState[ignition.msgs.Model',
+            '/model/my_bot/tf@tf2_msgs/msg/TFMessage[ignition.msgs.Pose_V',
+            '/model/my_bot/imu@sensor_msgs/msg/Imu[ignition.msgs.IMU',
+            '/world/uneven_terrain/clock@rosgraph_msgs/msg/Clock[ignition.msgs.Clock'
         ],
         remappings=[
-            ('/model/robot/points/points', '/model/robot/cloud'),
-            ('/model/robot/joint_states', '/joint_states'),
-            ('/model/robot/cmd_vel', '/cmd_vel')
+            ('/model/my_bot/points/points', '/model/my_bot/cloud'),
+            ('/model/my_bot/joint_states', '/joint_states'),
+            ('/model/my_bot/cmd_vel', '/cmd_vel'),
+            ('/model/my_bot/tf', '/tf'),
+            ('/world/uneven_terrain/clock', '/clock')
         ],
         parameters=[{'use_sim_time': use_sim_time}],
         output='screen'
@@ -76,8 +78,8 @@ def generate_launch_description():
         package='ros_gz_bridge',
         executable='parameter_bridge',
         name='bridge_tf',
-        arguments=['/model/robot/tf_odom@tf2_msgs/msg/TFMessage[ignition.msgs.Pose_V'],
-        remappings=[('/model/robot/tf_odom', '/tf')],
+        arguments=['/model/my_bot/tf_odom@tf2_msgs/msg/TFMessage[ignition.msgs.Pose_V'],
+        remappings=[('/model/my_bot/tf_odom', '/tf')],
         parameters=[{'use_sim_time': use_sim_time}],
         output='screen'
     )
@@ -89,7 +91,12 @@ def generate_launch_description():
         executable='scanmatcher_node',
         name='scan_matcher',
         parameters=[lidarslam_config, {'use_sim_time': use_sim_time}],
-        remappings=[('input_cloud', '/model/robot/cloud'), ('imu', '/model/robot/imu')],
+        remappings=[
+            ('input_cloud', '/model/my_bot/cloud'), 
+            ('imu', '/model/my_bot/imu'),
+            ('odom', '/model/my_bot/odometry'),
+            ('map', '/map_cloud')
+        ],
         output='screen'
     )
 
@@ -98,6 +105,7 @@ def generate_launch_description():
         executable='graph_based_slam_node',
         name='graph_based_slam',
         parameters=[lidarslam_config, {'use_sim_time': use_sim_time}],
+        remappings=[('map', '/map_cloud')],
         output='screen'
     )
 
@@ -124,12 +132,7 @@ def generate_launch_description():
         launch_arguments={
             'use_sim_time': use_sim_time,
             'params_file': nav2_config,
-            'container_name': 'nav2_container',
-            # Avoid launching map_server/amcl here since we use custom provider + lidarslam
-            # But navigation_launch.py usually launches everything except map_server/amcl if configured?
-            # actually navigation_launch.py launches controller, planner, recoveries, bt_navigator.
-            # It DOES NOT launch map_server or amcl. (bringup_launch.py does that).
-            # So this is perfect.
+            'autostart': 'true',
         }.items(),
     )
 

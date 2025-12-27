@@ -177,7 +177,7 @@
       <always_on>1</always_on>
       <update_rate>100</update_rate>
       <visualize>false</visualize>
-      <topic>/model/robot/imu</topic>
+      <topic>imu</topic>
       <frame_id>imu</frame_id>
       <gz_frame_id>imu</gz_frame_id>
       <ign_frame_id>imu</ign_frame_id>
@@ -187,7 +187,7 @@
   <gazebo reference="laser2d">
     <sensor name="laser2d" type="gpu_lidar">
       <pose relative_to='laser2d'>0 0 0 0 0 0</pose>
-      <topic>/model/robot/scan</topic>
+      <topic>/model/my_bot/scan</topic>
       <update_rate>10</update_rate>
       <ray>
         <scan>
@@ -217,11 +217,10 @@
       <ign_frame_id>laser2d</ign_frame_id>
     </sensor>
   </gazebo>
-
   <gazebo reference="laser3d">
     <sensor name="laser3d" type="gpu_lidar">
       <pose relative_to='laser3d'>0 0 0 0 0 0</pose>
-      <topic>/model/robot/points</topic>
+      <topic>/model/my_bot/points</topic>
       <update_rate>10</update_rate>
       <ray>
         <scan>
@@ -273,8 +272,8 @@
       <odom_publish_frequency>50</odom_publish_frequency>
       <frame_id>odom</frame_id>
       <child_frame_id>base_footprint</child_frame_id>
-      <topic>/model/robot/cmd_vel</topic>
-      <tf_topic>/model/robot/tf_odom</tf_topic>
+      <topic>/model/my_bot/cmd_vel</topic>
+      <tf_topic>/model/my_bot/tf_odom</tf_topic>
     </plugin>
   </gazebo>
 
@@ -286,7 +285,7 @@
       <joint_name>left_front_wheel</joint_name>
       <joint_name>right_rear_wheel</joint_name>
       <joint_name>left_rear_wheel</joint_name>
-      <topic>/model/robot/joint_states</topic>
+      <topic>/model/my_bot/joint_states</topic>
       <update_rate>50</update_rate>
     </plugin>
 
