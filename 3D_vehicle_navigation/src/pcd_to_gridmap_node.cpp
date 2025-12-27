@@ -13,7 +13,7 @@ public:
     this->declare_parameter("pcd_filename", "");
     this->declare_parameter("resolution", 0.1);
     this->declare_parameter("map_frame_id", "map");
-    this->declare_parameter("max_slope", 0.5); // tan(slope_angle)
+    this->declare_parameter("max_slope_deg", 25.0); // degrees
     this->declare_parameter("min_height", -10.0);
     this->declare_parameter("max_height", 10.0);
 
@@ -96,8 +96,8 @@ private:
     double length_x = std::min(max_x - min_x + 2.0, 500.0);
     double length_y = std::min(max_y - min_y + 2.0, 500.0);
 
-    // Use 0.2m resolution for large map to save memory (1/4 cells vs 0.1m)
-    double target_resolution = 0.2;
+    // Use the resolution parameter for the grid map
+    double target_resolution = resolution_;
 
     grid_map::Position center((min_x + max_x) / 2.0, (min_y + max_y) / 2.0);
 
@@ -134,7 +134,8 @@ private:
     }
 
     // Calculate Slope and Traversability
-    double max_slope = this->get_parameter("max_slope").as_double();
+    double max_slope_deg = this->get_parameter("max_slope_deg").as_double();
+    double max_slope_tan = std::tan(max_slope_deg * M_PI / 180.0);
 
     for (grid_map::GridMapIterator iterator(map); !iterator.isPastEnd();
          ++iterator) {
@@ -164,7 +165,7 @@ private:
         }
         map.at("slope", index) = slope;
 
-        if (slope > max_slope) {
+        if (slope > max_slope_tan) {
           map.at("traversability", index) = 0.0; // Not traversable
         } else {
           map.at("traversability", index) = 1.0; // Traversable
