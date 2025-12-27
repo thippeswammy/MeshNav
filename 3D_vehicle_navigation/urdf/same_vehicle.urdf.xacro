@@ -177,7 +177,7 @@
       <always_on>1</always_on>
       <update_rate>100</update_rate>
       <visualize>false</visualize>
-      <topic>imu</topic>
+      <topic>/model/my_bot/imu</topic>
       <frame_id>imu</frame_id>
       <gz_frame_id>imu</gz_frame_id>
       <ign_frame_id>imu</ign_frame_id>

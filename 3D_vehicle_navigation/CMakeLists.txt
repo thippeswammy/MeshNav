@@ -12,6 +12,7 @@ find_package(nav_msgs REQUIRED)
 find_package(sensor_msgs REQUIRED)
 find_package(grid_map_ros REQUIRED)
 find_package(grid_map_msgs REQUIRED)
+find_package(grid_map_pcl REQUIRED)
 find_package(pcl_ros REQUIRED)
 find_package(pcl_conversions REQUIRED)
 find_package(tf2 REQUIRED)
@@ -29,6 +30,7 @@ ament_target_dependencies(pcd_to_gridmap_node
   sensor_msgs
   grid_map_ros
   grid_map_msgs
+  grid_map_pcl
   pcl_ros
   pcl_conversions
   tf2

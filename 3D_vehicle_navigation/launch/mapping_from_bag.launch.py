@@ -21,9 +21,9 @@ def generate_launch_description():
         name='scan_matcher',
         parameters=[lidarslam_config, {'use_sim_time': use_sim_time}],
         remappings=[
-            ('input_cloud', '/model/robot/cloud'),
-            ('imu', '/model/robot/imu'),
-            ('odom', '/model/robot/odometry')
+            ('input_cloud', '/input_cloud'),
+            ('imu', '/imu'),
+            ('odom', '/odom')
         ],
         output='screen'
     )
