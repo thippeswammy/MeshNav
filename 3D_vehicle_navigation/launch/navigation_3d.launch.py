@@ -10,6 +10,9 @@ import xacro
 def generate_launch_description():
     pkg_name = '3D_vehicle_navigation'
     pkg_dir = get_package_share_directory(pkg_name)
+
+    # Set Ignition Gazebo IP to localhost to avoid multicast issues
+    os.environ['IGN_IP'] = '127.0.0.1'
     
     # Paths
     rviz_config = os.path.join(pkg_dir, 'config', 'rviz_navigation.rviz') # TODO create this
@@ -67,7 +70,7 @@ def generate_launch_description():
             ('/model/my_bot/points/points', '/model/my_bot/cloud'),
             ('/model/my_bot/joint_states', '/joint_states'),
             ('/model/my_bot/cmd_vel', '/cmd_vel'),
-            ('/model/my_bot/tf', '/tf'),
+            ('/model/my_bot/imu', '/imu'),
             ('/world/uneven_terrain/clock', '/clock')
         ],
         parameters=[{'use_sim_time': use_sim_time}],

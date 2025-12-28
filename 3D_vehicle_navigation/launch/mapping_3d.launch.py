@@ -11,6 +11,9 @@ def generate_launch_description():
     pkg_name = '3D_vehicle_navigation'
     pkg_dir = get_package_share_directory(pkg_name)
     
+    # Set Ignition Gazebo IP to localhost to avoid multicast issues
+    os.environ['IGN_IP'] = '127.0.0.1'
+    
     # Paths
     rviz_config = os.path.join(pkg_dir, 'config', 'rviz_mapping.rviz')
     lidarslam_config = os.path.join(pkg_dir, 'config', 'lidarslam_3d.yaml')
@@ -125,6 +128,7 @@ def generate_launch_description():
         executable='graph_based_slam_node',
         name='graph_based_slam',
         parameters=[lidarslam_config, {'use_sim_time': use_sim_time}],
+        remappings=[('map', '/map_cloud')],
         output='screen'
     )
 
