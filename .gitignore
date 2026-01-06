@@ -1,2 +1,5 @@
 *.pcd
+*.ply
+*.obj
+vehicle_3d_navigation/maps/map.pcd
 3D_vehicle_navigation/maps/*.pcd
