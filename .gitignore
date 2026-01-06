@@ -1,5 +1,6 @@
+# Large PCD map files (not tracked by LFS)
 *.pcd
-*.ply
-*.obj
 vehicle_3d_navigation/maps/map.pcd
 3D_vehicle_navigation/maps/*.pcd
+
+# Note: *.dae, *.sdf, *.obj, *.ply in mesh_navigation_tutorials are tracked by Git LFS
