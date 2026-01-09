@@ -57,7 +57,7 @@ move_base_flex:
       height_diff:
         type: 'mesh_layers/HeightDiffLayer'
         combination_weight: 1.0
-        threshold: 0.6
+        threshold: 0.2
 
       border:
         type: 'mesh_layers/BorderLayer'
